@@ -1,0 +1,38 @@
+{
+  "name": "@campuslab/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=../../.env --import tsx --watch src/server.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node --env-file=../../.env dist/server.js",
+    "bootstrap": "node --env-file=../../.env --import tsx src/bootstrap.ts",
+    "scan": "node --env-file=../../.env --import tsx src/scan-worker.ts"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7",
+    "@prisma/client": "^7",
+    "bcrypt": "^6.0.0",
+    "bullmq": "^5.81.6",
+    "csv-parse": "^6.2.1",
+    "express": "^5",
+    "ioredis": "^5",
+    "jose": "^6.2.18",
+    "minio": "^8",
+    "pino": "^10",
+    "socket.io": "^4.8.4",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/express": "^5",
+    "socket.io-client": "^4.8.4",
+    "tsx": "^4"
+  },
+  "exports": {
+    "./client": "./src/generated/prisma/client.ts",
+    "./storage": "./src/modules/practicals/storage.ts",
+    "./policy": "./src/modules/practicals/policy.ts"
+  }
+}

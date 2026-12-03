@@ -1,0 +1,382 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../apps/api/src/generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Institution {
+  id          String         @id @default(uuid()) @db.Uuid
+  memberships Membership[]
+  units       AcademicUnit[]
+  audit       AuditEvent[]
+  slug        String         @unique
+  name        String
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+}
+
+enum AcademicKind {
+  DEPARTMENT
+  PROGRAM
+  YEAR
+  SEMESTER
+  COURSE
+  SECTION
+  BATCH
+  SUBJECT
+}
+
+model Account {
+  id           String           @id @default(uuid()) @db.Uuid
+  email        String           @unique
+  name         String
+  passwordHash String
+  memberships  Membership[]
+  sessions     RefreshSession[]
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @db.Uuid
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  digest    String
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([accountId])
+}
+
+model Role {
+  name        String           @id
+  permissions RolePermission[]
+  memberships Membership[]
+}
+
+model RolePermission {
+  roleName   String
+  permission String
+  role       Role   @relation(fields: [roleName], references: [name])
+
+  @@id([roleName, permission])
+}
+
+model Membership {
+  workspaces    Workspace[]
+  attendance    Attendance[]
+  notices       SessionNotice[]
+  practicals    Practical[]
+  artifacts     Artifact[]
+  attempts      Attempt[]
+  id            String           @id @default(uuid()) @db.Uuid
+  institutionId String           @db.Uuid
+  accountId     String           @db.Uuid
+  roleName      String
+  active        Boolean          @default(true)
+  account       Account          @relation(fields: [accountId], references: [id])
+  institution   Institution      @relation(fields: [institutionId], references: [id])
+  role          Role             @relation(fields: [roleName], references: [name])
+  assignments   AcademicAccess[]
+
+  @@unique([institutionId, accountId])
+  @@unique([institutionId, id])
+}
+
+model AcademicUnit {
+  practicals    Practical[]
+  id            String           @id @default(uuid()) @db.Uuid
+  institutionId String           @db.Uuid
+  kind          AcademicKind
+  code          String
+  name          String
+  parentId      String?          @db.Uuid
+  institution   Institution      @relation(fields: [institutionId], references: [id])
+  parent        AcademicUnit?    @relation("hierarchy", fields: [institutionId, parentId], references: [institutionId, id], onDelete: Restrict)
+  children      AcademicUnit[]   @relation("hierarchy")
+  assignments   AcademicAccess[]
+
+  @@unique([institutionId, id])
+  @@unique([institutionId, parentId, kind, code])
+}
+
+model AcademicAccess {
+  institutionId String       @db.Uuid
+  memberId      String       @db.Uuid
+  subjectId     String       @db.Uuid
+  member        Membership   @relation(fields: [institutionId, memberId], references: [institutionId, id], onDelete: Cascade)
+  subject       AcademicUnit @relation(fields: [institutionId, subjectId], references: [institutionId, id], onDelete: Cascade)
+
+  @@id([institutionId, memberId, subjectId])
+}
+
+model AuditEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  actorId       String      @db.Uuid
+  action        String
+  resourceId    String      @db.Uuid
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([institutionId, createdAt])
+}
+
+enum ExecutionMode {
+  BROWSER_WORKSPACE
+  FILE_UPLOAD
+  HYBRID
+}
+
+enum ArtifactState {
+  PENDING_UPLOAD
+  SCANNING
+  CLEAN
+  REJECTED
+  QUARANTINED
+  REMOVED
+}
+
+model Practical {
+  id            String             @id @default(uuid()) @db.Uuid
+  institutionId String             @db.Uuid
+  subjectId     String             @db.Uuid
+  authorId      String             @db.Uuid
+  subject       AcademicUnit       @relation(fields: [institutionId, subjectId], references: [institutionId, id])
+  author        Membership         @relation(fields: [institutionId, authorId], references: [institutionId, id])
+  title         String
+  instructions  String
+  mode          ExecutionMode
+  policy        Json
+  revision      Int                @default(1)
+  versions      PracticalVersion[]
+
+  @@unique([institutionId, id])
+  @@index([institutionId, subjectId])
+}
+
+model PracticalVersion {
+  id            String                @id @default(uuid()) @db.Uuid
+  institutionId String                @db.Uuid
+  practicalId   String                @db.Uuid
+  practical     Practical             @relation(fields: [institutionId, practicalId], references: [institutionId, id])
+  revision      Int
+  title         String
+  instructions  String
+  mode          ExecutionMode
+  policy        Json
+  publishedAt   DateTime              @default(now()) @db.Timestamptz(3)
+  assignments   PracticalAssignment[]
+
+  @@unique([institutionId, id])
+  @@unique([practicalId, revision])
+}
+
+model PracticalAssignment {
+  sessions      LabSession[]
+  id            String           @id @default(uuid()) @db.Uuid
+  institutionId String           @db.Uuid
+  versionId     String           @db.Uuid
+  version       PracticalVersion @relation(fields: [institutionId, versionId], references: [institutionId, id])
+  dueAt         DateTime         @db.Timestamptz(3)
+  artifacts     Artifact[]
+  attempts      Attempt[]
+
+  @@unique([institutionId, id])
+  @@unique([versionId])
+}
+
+model Artifact {
+  stagingCleaned Boolean             @default(false)
+  id             String              @id @default(uuid()) @db.Uuid
+  institutionId  String              @db.Uuid
+  assignmentId   String              @db.Uuid
+  memberId       String              @db.Uuid
+  assignment     PracticalAssignment @relation(fields: [institutionId, assignmentId], references: [institutionId, id])
+  member         Membership          @relation(fields: [institutionId, memberId], references: [institutionId, id])
+  filename       String
+  mime           String
+  bytes          Int
+  state          ArtifactState       @default(PENDING_UPLOAD)
+  detail         String?
+  checksum       String?
+  expiresAt      DateTime            @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  evidence       AttemptFile?
+
+  @@unique([institutionId, assignmentId, memberId, id])
+  @@index([state, expiresAt])
+}
+
+model Attempt {
+  workspaceSnapshot WorkspaceSnapshot?
+  id                String              @id @default(uuid()) @db.Uuid
+  institutionId     String              @db.Uuid
+  assignmentId      String              @db.Uuid
+  memberId          String              @db.Uuid
+  assignment        PracticalAssignment @relation(fields: [institutionId, assignmentId], references: [institutionId, id])
+  member            Membership          @relation(fields: [institutionId, memberId], references: [institutionId, id])
+  number            Int
+  requestId         String              @db.Uuid
+  submittedAt       DateTime            @default(now()) @db.Timestamptz(3)
+  files             AttemptFile[]
+
+  @@unique([institutionId, assignmentId, memberId, id])
+  @@unique([assignmentId, memberId, number])
+  @@unique([assignmentId, memberId, requestId])
+}
+
+model AttemptFile {
+  institutionId String   @db.Uuid
+  assignmentId  String   @db.Uuid
+  memberId      String   @db.Uuid
+  attemptId     String   @db.Uuid
+  artifactId    String   @unique @db.Uuid
+  attempt       Attempt  @relation(fields: [institutionId, assignmentId, memberId, attemptId], references: [institutionId, assignmentId, memberId, id])
+  artifact      Artifact @relation(fields: [institutionId, assignmentId, memberId, artifactId], references: [institutionId, assignmentId, memberId, id])
+
+  @@id([attemptId, artifactId])
+  @@unique([institutionId, assignmentId, memberId, artifactId])
+}
+
+enum SessionState {
+  SCHEDULED
+  READY
+  LIVE
+  PAUSED
+  COMPLETED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+model LabSession {
+  workspaces    Workspace[]
+  id            String              @id @default(uuid()) @db.Uuid
+  institutionId String              @db.Uuid
+  assignmentId  String              @db.Uuid
+  assignment    PracticalAssignment @relation(fields: [institutionId, assignmentId], references: [institutionId, id])
+  startsAt      DateTime            @db.Timestamptz(3)
+  endsAt        DateTime            @db.Timestamptz(3)
+  state         SessionState        @default(SCHEDULED)
+  revision      Int                 @default(1)
+  attendance    Attendance[]
+  notices       SessionNotice[]
+
+  @@unique([institutionId, id])
+  @@index([institutionId, startsAt])
+}
+
+model Attendance {
+  id            String             @id @default(uuid()) @db.Uuid
+  institutionId String             @db.Uuid
+  sessionId     String             @db.Uuid
+  memberId      String             @db.Uuid
+  member        Membership         @relation(fields: [institutionId, memberId], references: [institutionId, id])
+  session       LabSession         @relation(fields: [institutionId, sessionId], references: [institutionId, id])
+  status        AttendanceStatus
+  source        String
+  markedBy      String             @db.Uuid
+  markedAt      DateTime           @db.Timestamptz(3)
+  history       AttendanceChange[]
+
+  @@unique([sessionId, memberId])
+  @@unique([institutionId, id])
+}
+
+model AttendanceChange {
+  id            String            @id @default(uuid()) @db.Uuid
+  institutionId String            @db.Uuid
+  attendanceId  String            @db.Uuid
+  attendance    Attendance        @relation(fields: [institutionId, attendanceId], references: [institutionId, id])
+  status        AttendanceStatus
+  previous      AttendanceStatus?
+  actorId       String            @db.Uuid
+  reason        String
+  markedAt      DateTime          @default(now()) @db.Timestamptz(3)
+}
+
+model SessionNotice {
+  id            String     @id @default(uuid()) @db.Uuid
+  institutionId String     @db.Uuid
+  sessionId     String     @db.Uuid
+  memberId      String     @db.Uuid
+  member        Membership @relation(fields: [institutionId, memberId], references: [institutionId, id])
+  session       LabSession @relation(fields: [institutionId, sessionId], references: [institutionId, id])
+  message       String
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([institutionId, memberId, createdAt])
+}
+
+enum WorkspaceState {
+  QUEUED
+  PROVISIONING
+  RUNNING
+  SUSPENDED
+  SUBMITTED
+  EXPIRED
+  FAILED
+  TERMINATED
+}
+
+enum WorkspaceCommand {
+  START
+  SUSPEND
+  RESUME
+  SUBMIT
+  TERMINATE
+}
+
+model Workspace {
+  id              String             @id @default(uuid()) @db.Uuid
+  institutionId   String             @db.Uuid
+  sessionId       String             @db.Uuid
+  memberId        String             @db.Uuid
+  session         LabSession         @relation(fields: [institutionId, sessionId], references: [institutionId, id])
+  member          Membership         @relation(fields: [institutionId, memberId], references: [institutionId, id])
+  loginSessionId  String             @db.Uuid
+  runtime         String
+  templateVersion String
+  state           WorkspaceState     @default(QUEUED)
+  command         WorkspaceCommand?
+  requestId       String?            @db.Uuid
+  artifactIds     String[]           @db.Uuid
+  port            Int?
+  error           String?
+  ticketDigest    String?
+  ticketUntil     DateTime?          @db.Timestamptz(3)
+  accessDigest    String?
+  expiresAt       DateTime           @db.Timestamptz(3)
+  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @db.Timestamptz(3)
+  cleanedAt       DateTime?          @db.Timestamptz(3)
+  snapshot        WorkspaceSnapshot?
+
+  @@unique([institutionId, memberId, id])
+  @@index([state, expiresAt])
+  @@index([sessionId, memberId])
+}
+
+model WorkspaceSnapshot {
+  id            String    @id @default(uuid()) @db.Uuid
+  institutionId String    @db.Uuid
+  memberId      String    @db.Uuid
+  assignmentId  String    @db.Uuid
+  workspaceId   String    @unique @db.Uuid
+  attemptId     String    @unique @db.Uuid
+  workspace     Workspace @relation(fields: [institutionId, memberId, workspaceId], references: [institutionId, memberId, id])
+  attempt       Attempt   @relation(fields: [institutionId, assignmentId, memberId, attemptId], references: [institutionId, assignmentId, memberId, id])
+  checksum      String
+  bytes         Int
+  fileCount     Int
+
+  @@unique([institutionId, memberId, workspaceId])
+  @@unique([institutionId, assignmentId, memberId, attemptId])
+}

@@ -1,0 +1,44 @@
+name: campuslab-desktop
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: campuslab
+      POSTGRES_DB: campuslab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "campuslab"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
+    ports: ["127.0.0.1:16379:6379"]
+    volumes: ["queue:/data"]
+  artifact-storage:
+    build: infrastructure/docker/minio
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    ports: ["127.0.0.1:19000:9000"]
+    volumes: ["objects:/data"]
+  scanner:
+    build: infrastructure/docker/scanner
+    ports: ["127.0.0.1:13310:3310"]
+    volumes: ["signatures:/var/lib/clamav"]
+volumes:
+  signatures: {}
+  db: {}
+  queue: {}
+  objects: {}

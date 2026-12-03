@@ -1,0 +1,37 @@
+name: Foundation
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: cp .env.example .env
+      - run: node scripts/init-auth.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - run: docker compose -p campuslab-desktop up -d --wait
+      - run: pnpm db:migrate
+      - run: docker compose -p campuslab-desktop exec -T postgres createdb -U campuslab campuslab_phase1_test
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:phase1
+      - run: pnpm test:phase2
+      - run: |
+          pnpm --filter @campuslab/api start &
+          curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:14000/api/ready
+          node --env-file=.env apps/api/test/check-storage.mjs
+          pnpm --filter @campuslab/workspace-manager start &
+          pnpm --filter @campuslab/evaluation-worker start &
+          pnpm --filter @campuslab/notification-worker start &
+          node --env-file=.env packages/worker-runtime/check-workers.mjs
+      - if: always()
+        run: docker compose down

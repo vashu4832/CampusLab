@@ -1,0 +1,16 @@
+{
+  "name": "@campuslab/worker-runtime",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./sandbox": "./src/sandbox.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "bullmq": "^5",
+    "pino": "^10"
+  }
+}

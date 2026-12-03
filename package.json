@@ -1,0 +1,36 @@
+{
+  "name": "campuslab",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "test:regression": "node --env-file=.env scripts/regression.mjs",
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "typecheck": "turbo typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "test:phase1": "node --env-file=.env scripts/test-phase1.mjs",
+    "institution:create": "pnpm --filter @campuslab/api bootstrap",
+    "test:phase4": "node --env-file=.env scripts/test-phase1.mjs --workspaces",
+    "test:phase2": "node --env-file=.env scripts/test-phase1.mjs --practicals",
+    "test:sessions": "node --env-file=.env scripts/test-phase1.mjs --sessions"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^24",
+    "dotenv": "^17",
+    "eslint": "^9",
+    "prettier": "^3",
+    "prisma": "^7",
+    "turbo": "^2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8",
+    "vitest": "^4"
+  }
+}
+

@@ -1,0 +1,8 @@
+{
+  "name": "@campuslab/artifact-scanner",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @campuslab/api scan",
+    "start": "pnpm --filter @campuslab/api scan"
+  }
+}

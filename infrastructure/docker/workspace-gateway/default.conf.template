@@ -1,0 +1,56 @@
+# Forward only Theia's UUID cookie in either direction.
+map $http_cookie $ide_cookie {
+    default "";
+    "~(?:^|;\s*)theia-connection-token=(?<ide_token>[a-fA-F0-9-]{36})(?:;|$)" "theia-connection-token=$ide_token";
+}
+map $upstream_http_set_cookie $browser_cookie {
+    default "";
+    "~^theia-connection-token=(?<issued_token>[a-fA-F0-9-]{36});" "theia-connection-token=$issued_token; Path=/; HttpOnly; SameSite=Strict";
+}
+server_names_hash_bucket_size 128;
+map $http_upgrade $campus_connection { default upgrade; '' close; }
+server {
+    listen 8080 default_server;
+    server_name _;
+    return 403;
+}
+server {
+    listen 8080;
+    server_name w-${WORKSPACE_ID}.localhost;
+    access_log off;
+    add_header X-Frame-Options DENY always;
+    client_max_body_size 8m;
+    location = /__launch {
+        limit_except POST { deny all; }
+        proxy_pass http://host.docker.internal:${API_PORT}/internal/workspaces/${WORKSPACE_ID}/exchange;
+        proxy_set_header Cookie "";
+    }
+    location = /__authorize {
+        internal;
+        proxy_pass http://host.docker.internal:${API_PORT}/internal/workspaces/${WORKSPACE_ID}/authorize;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Workspace-Origin $http_origin;
+        proxy_set_header X-Workspace-Host $http_host;
+        proxy_set_header X-Workspace-Upgrade $http_upgrade;
+    }
+    location / {
+        auth_request /__authorize;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $campus_connection;
+        proxy_set_header Cookie $ide_cookie;
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        add_header Set-Cookie $browser_cookie always;
+        add_header X-Frame-Options DENY always;
+        proxy_ignore_headers X-Accel-Redirect;
+        proxy_read_timeout 3600s;
+        proxy_pass http://unix:/run/campuslab/ide.sock:;
+    }
+}
+
+
+
+
