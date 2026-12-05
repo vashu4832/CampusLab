@@ -4,7 +4,12 @@ export function createApp(checkDependencies: () => Promise<void>) {
   const app = express();
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
-    res.set({ "X-Request-Id": randomUUID(), "Cache-Control": "no-store" });
+    res.set({
+      "X-Request-Id": randomUUID(),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    });
     next();
   });
   app.get("/api/health", (_req, res) => res.json({ status: "alive" }));

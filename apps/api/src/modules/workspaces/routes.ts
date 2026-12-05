@@ -55,66 +55,74 @@ export function workspaceRoutes(db: DB) {
   );
   r.post(
     "/sessions/:session/workspaces",
-    run("workspace.use", async (c, q) => {
-      const session = await c.tx.labSession.findFirstOrThrow({
-        where: { id: id.parse(q.params.session), institutionId: c.tenant },
-        include: {
-          assignment: {
-            include: { version: { include: { practical: true } } },
+    run(
+      "workspace.use",
+      async (c, q) => {
+        // Admission reads a global count. Serialize its short database-only
+        // section with manager transitions; provisioning happens after commit.
+        await c.tx.$executeRaw`LOCK TABLE "Workspace" IN SHARE ROW EXCLUSIVE MODE`;
+        const session = await c.tx.labSession.findFirstOrThrow({
+          where: { id: id.parse(q.params.session), institutionId: c.tenant },
+          include: {
+            assignment: {
+              include: { version: { include: { practical: true } } },
+            },
           },
-        },
-      });
-      await subjectAccess(c, session.assignment.version.practical.subjectId);
-      const p = policy.parse(session.assignment.version.policy);
-      if (p.configuration.mode === "FILE_UPLOAD")
-        throw new HttpError(422, "File-only practical");
-      const expiresAt = new Date(
-        Math.min(
-          session.endsAt.getTime(),
-          session.assignment.dueAt.getTime(),
-          Date.now() + 7200000,
-        ),
-      );
-      if (session.state !== "LIVE" || expiresAt <= new Date())
-        throw new HttpError(
-          409,
-          "A live session within the deadline is required",
+        });
+        await subjectAccess(c, session.assignment.version.practical.subjectId);
+        const p = policy.parse(session.assignment.version.policy);
+        if (p.configuration.mode === "FILE_UPLOAD")
+          throw new HttpError(422, "File-only practical");
+        const expiresAt = new Date(
+          Math.min(
+            session.endsAt.getTime(),
+            session.assignment.dueAt.getTime(),
+            Date.now() + 7200000,
+          ),
         );
-      const prior = await c.tx.workspace.findFirst({
-        where: {
-          sessionId: session.id,
-          memberId: c.member,
-          state: { in: ["QUEUED", "PROVISIONING", "RUNNING", "SUSPENDED"] },
-        },
-      });
-      if (prior) return { id: prior.id, state: prior.state };
-      if (
-        (await c.tx.attempt.count({
-          where: { assignmentId: session.assignmentId, memberId: c.member },
-        })) >= p.maxAttempts
-      )
-        throw new HttpError(409, "Attempt limit reached");
-      if (
-        (await c.tx.workspace.count({ where: { cleanedAt: null } })) >= capacity
-      )
-        throw new HttpError(409, "Workspace capacity reached");
-      const w = await c.tx.workspace.create({
-        data: {
-          institutionId: c.tenant,
-          sessionId: session.id,
-          memberId: c.member,
-          loginSessionId: c.loginSessionId,
-          runtime: p.configuration.runtime,
-          templateVersion: "1",
-          expiresAt,
-          command: "START",
-          artifactIds: [],
-        },
-        select: fields,
-      });
-      await audit(c.tx, c.tenant, c.actor, "workspace.request", w.id);
-      return w;
-    }),
+        if (session.state !== "LIVE" || expiresAt <= new Date())
+          throw new HttpError(
+            409,
+            "A live session within the deadline is required",
+          );
+        const prior = await c.tx.workspace.findFirst({
+          where: {
+            sessionId: session.id,
+            memberId: c.member,
+            state: { in: ["QUEUED", "PROVISIONING", "RUNNING", "SUSPENDED"] },
+          },
+        });
+        if (prior) return { id: prior.id, state: prior.state };
+        if (
+          (await c.tx.attempt.count({
+            where: { assignmentId: session.assignmentId, memberId: c.member },
+          })) >= p.maxAttempts
+        )
+          throw new HttpError(409, "Attempt limit reached");
+        if (
+          (await c.tx.workspace.count({ where: { cleanedAt: null } })) >=
+          capacity
+        )
+          throw new HttpError(409, "Workspace capacity reached");
+        const w = await c.tx.workspace.create({
+          data: {
+            institutionId: c.tenant,
+            sessionId: session.id,
+            memberId: c.member,
+            loginSessionId: c.loginSessionId,
+            runtime: p.configuration.runtime,
+            templateVersion: "1",
+            expiresAt,
+            command: "START",
+            artifactIds: [],
+          },
+          select: fields,
+        });
+        await audit(c.tx, c.tenant, c.actor, "workspace.request", w.id);
+        return w;
+      },
+      true,
+    ),
   );
   r.post(
     "/workspaces/:key/:action",

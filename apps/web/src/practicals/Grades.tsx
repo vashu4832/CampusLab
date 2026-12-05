@@ -78,6 +78,7 @@ export function RubricEditor({
       <label>
         Rubric
         <select
+          aria-label="Rubric"
           value={selected?.id ?? ""}
           onChange={(e) =>
             load(list.data?.find((r) => r.id === e.target.value) ?? null)

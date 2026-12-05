@@ -53,45 +53,49 @@ export function evaluationRuns(db: DB) {
   );
   r.post(
     runs,
-    run("submission.review", async (c, q) => {
-      const a = await assignment(c, id.parse(q.params.key)),
-        attempt = await c.tx.attempt.findFirstOrThrow({
+    run(
+      "submission.review",
+      async (c, q) => {
+        const a = await assignment(c, id.parse(q.params.key)),
+          attempt = await c.tx.attempt.findFirstOrThrow({
+            where: {
+              institutionId: c.tenant,
+              assignmentId: a.id,
+              id: id.parse(q.params.attempt),
+              workspaceSnapshot: { isNot: null },
+            },
+          });
+        const plan = await c.tx.testPlan.findFirstOrThrow({
           where: {
             institutionId: c.tenant,
             assignmentId: a.id,
-            id: id.parse(q.params.attempt),
-            workspaceSnapshot: { isNot: null },
+            id: id.parse(q.body.planId),
           },
         });
-      const plan = await c.tx.testPlan.findFirstOrThrow({
-        where: {
-          institutionId: c.tenant,
-          assignmentId: a.id,
-          id: id.parse(q.body.planId),
-        },
-      });
-      if (
-        (await c.tx.evaluationRun.count({
-          where: {
+        if (
+          (await c.tx.evaluationRun.count({
+            where: {
+              institutionId: c.tenant,
+              state: { in: ["RUNNING", "QUEUED"] },
+            },
+          })) >= 8
+        )
+          throw new HttpError(429, "Evaluation queue is full");
+        const row = await c.tx.evaluationRun.create({
+          data: {
             institutionId: c.tenant,
-            state: { in: ["RUNNING", "QUEUED"] },
+            assignmentId: a.id,
+            attemptId: attempt.id,
+            memberId: attempt.memberId,
+            requesterId: c.member,
+            planId: plan.id,
           },
-        })) >= 8
-      )
-        throw new HttpError(429, "Evaluation queue is full");
-      const row = await c.tx.evaluationRun.create({
-        data: {
-          institutionId: c.tenant,
-          assignmentId: a.id,
-          attemptId: attempt.id,
-          memberId: attempt.memberId,
-          requesterId: c.member,
-          planId: plan.id,
-        },
-      });
-      await audit(c.tx, c.tenant, c.actor, "evaluation.queue", row.id);
-      return row;
-    }),
+        });
+        await audit(c.tx, c.tenant, c.actor, "evaluation.queue", row.id);
+        return row;
+      },
+      true,
+    ),
   );
   r.get(
     runs,

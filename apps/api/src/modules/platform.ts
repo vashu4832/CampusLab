@@ -11,6 +11,8 @@ import { sessions, type SessionSignal } from "./sessions.js";
 import { practicalRoutes } from "./practicals/routes.js";
 import { objectStore, type ObjectStore } from "./practicals/storage.js";
 import { HttpError, type DB } from "./contracts.js";
+import pino from "pino";
+const log = pino({ name: "api" });
 export function platform(
   db: DB,
   env: NodeJS.ProcessEnv,
@@ -32,7 +34,7 @@ export function platform(
     "/institutions/:institutionId",
     practicalRoutes(db, () => (storage ??= objectStore(env))),
   );
-  const errors: ErrorRequestHandler = (err, _req, res, _next) => {
+  const errors: ErrorRequestHandler = (err, req, res, _next) => {
     void _next;
     const code = err.code;
     const status =
@@ -59,6 +61,21 @@ export function platform(
             413: "Request too large",
             400: "Invalid JSON",
           }[status as number] ?? "Service error");
+    if (status === 500) {
+      log.error(
+        {
+          requestId: res.get("X-Request-Id"),
+          method: req.method,
+          route: req.route?.path,
+          errorType: err.constructor?.name,
+          databaseCode: /^[A-Z0-9]{5}$/.test(code) ? code : undefined,
+          adapterKind: /^[A-Za-z]{1,60}$/.test(err.cause?.kind ?? "")
+            ? err.cause.kind
+            : undefined,
+        },
+        "Request failed",
+      );
+    }
     res.status(status).json({ error: message });
   };
   api.use(errors);

@@ -8,6 +8,8 @@ export function confirmAction(message: string): Promise<boolean> {
   title.id = key;
   title.textContent = "Confirm action";
   copy.textContent = message;
+  copy.id = key + "-description";
+  dialog.setAttribute("aria-describedby", copy.id);
   dialog.setAttribute("aria-labelledby", key);
   form.method = "dialog";
   actions.className = "actions";

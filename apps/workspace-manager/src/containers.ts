@@ -11,6 +11,15 @@ export const docker = async (...args: string[]) =>
     })
   ).stdout.trim();
 const label = "campuslab.desktop.workspace";
+const gatewayImage =
+  process.env.CAMPUSLAB_GATEWAY_IMAGE_ID ?? "campuslab-desktop-gateway:1";
+if (
+  process.env.CAMPUSLAB_GATEWAY_IMAGE_ID &&
+  !/^sha256:[a-f0-9]{64}$/.test(gatewayImage)
+)
+  throw Error(
+    "CAMPUSLAB_GATEWAY_IMAGE_ID must identify an immutable local image",
+  );
 export const names = (id: string) => ({
   ide: "campuslab-desktop-ide-" + id,
   gate: "campuslab-desktop-gate-" + id,
@@ -82,7 +91,7 @@ export async function provision(id: string, port: number, runtime: string) {
       "type=volume,src=" + n.volume + ",dst=/run/campuslab,readonly",
       "-p",
       "127.0.0.1::8080",
-      "campuslab-desktop-gateway:1",
+      gatewayImage,
     );
   const current = await inspect("container", n.gate, id);
   if (!current?.State.Running) throw Error("Gateway stopped during startup");

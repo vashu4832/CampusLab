@@ -25,3 +25,35 @@ Single-machine Desktop results establish local behavior. Public deployment needs
 The December 5 registry audit initially reported three high-severity package paths. The lockfile selects patched ws, effect and decode-uri-component versions, updates csv-parse and updates the affected minimatch range. The query-string 7 compatibility patch imports the patched ESM decoder on Node 24. A repeat audit returned zero critical, zero high, zero low and three moderate advisories in stream-json 1.x, through MinIO's bucket-notification listener. CampusLab uses PostgreSQL and its workers for notifications. The application does not call the MinIO listener. Follow MinIO SDK compatibility before upgrading that parser across major versions.
 
 The PostgreSQL warning was traced with NODE_OPTIONS=--trace-deprecation to pg Client.query through @prisma/adapter-pg PgTransaction.performIO and Prisma's query interpreter. It remains visible on the current versions. Re-test the adapter and relation queries before upgrading to pg 9. The readiness probe uses separate clients for PostgreSQL, Redis and MinIO.
+
+## Coordinated recovery procedure
+
+1. Schedule a write freeze. Disable ingress, stop writers including all workers, drain in-flight uploads and allow issued upload grants to expire. Record the time and the database, bucket, application revision, migration ledger and image digests. Keep signing keys and access credentials in a separately protected secret store.
+2. From the frozen environment, run `pg_dump -Fc -f campuslab.dump` with a restricted operator connection to the chosen database. With the source MinIO settings and bucket in the environment, run `node --env-file=.env apps/api/test/recovery-objects.mjs backup BACKUP_DIRECTORY`. Supply a new directory. The manifest is written last. An incomplete directory is an invalid backup. Restrict access to both backup components and copy them together to encrypted offline storage. Record and independently protect hashes of the dump and manifest.
+3. Keep ingress and workers disabled on an isolated target. Restore the dump to a **new empty** database with `pg_restore --single-transaction -d TARGET_DATABASE campuslab.dump`. Verify the nine migration checksums. Create an empty private destination bucket. Use a separate restore environment file outside the repository, accessible only to the recovery operator. Include the destination database and storage settings.
+4. Run `node --env-file=ABSOLUTE_RESTORE_ENV_PATH apps/api/test/recovery-objects.mjs restore BACKUP_DIRECTORY`, followed by the same command with `verify`. Existing objects must match the manifest in size, SHA-256 and metadata. A different existing object causes failure. Following an interruption, leave the target closed and rerun restore and verification. A database-only restore is unsafe to serve.
+5. With the target database URL in the separate restore environment, run `pnpm --filter @campuslab/api exec node --env-file=ABSOLUTE_RESTORE_ENV_PATH --import tsx test/verify-recovery-links.ts ABSOLUTE_BACKUP_DIRECTORY` from the root. This compares every clean artifact and submitted workspace snapshot with the manifest. Check immutable receipt history and authorization with representative accounts on the isolated target. Investigate missing references before opening access. This procedure covers current objects and their metadata. Version history, retention rules, IAM, bucket policies and encryption settings require separate configuration backups. Keep working originals available until recovery is signed off.
+
+Run `node apps/api/test/recovery-drill.mjs` from the repository root to exercise disposable source and destination services. It uses generated credentials, a synthetic submission and locally installed images. It never reads the application database URL for its migration target. Set institutional RPO to the maximum permissible interval between successful coordinated backups and schedule backups accordingly. RTO includes provisioning, restoration, integrity checks and access testing. Neither target has been demonstrated at institutional data volume.
+
+## Incident triage
+
+Run `./scripts/desktop-health.ps1` from PowerShell for development, or add `-TestDatabase` for the regression database. The JSON contains state counts and oldest queued grading age. The unread count measures delivered notifications awaiting readers, not an asynchronous delivery backlog. Access these diagnostics on the operator host only.
+
+| Signal | Investigation and recovery |
+| --- | --- |
+| Readiness returns 503 | Check the API log for the failing dependency name and elapsed time. Check Compose health, PostgreSQL connectivity, Redis PING and MinIO credentials before restarting clients. |
+| Increasing scanning or rejected uploads | Inspect scanner health and signature age, then check the artifact scanner process. Keep pending evidence private and resume processing after recovery. |
+| Queued grades age while CPU is idle | Check evaluation worker connectivity, Docker availability and image presence. Compare queued and running counts. Inspect a stale lease before allowing the worker's recovery loop to reclaim it. |
+| Provisioning stalls or cleanup lags | Compare workspace rows awaiting cleanup with containers and volumes carrying the exact Desktop workspace ID label. Check the manager, socket volume and Docker memory pressure. Let the manager reconcile resources. Avoid global Docker prune. |
+| Notifications appear late | Check the notice delivery timestamp, membership, subject grants, database clock and portal polling. Verify the session's institution before investigating the realtime connection. |
+
+Keep incident exports to timestamps, request IDs, dependency names, state counts and elapsed times. Exclude cookies, signed URLs, submission contents, feedback and login details.
+
+## Release verification order
+
+Run the regression, classroom and IDE suites one at a time against the dedicated test database. Run the image scanner in a separate maintenance window when measuring latency. The Theia image contains Java archives. Its first scan can require a large Java database download in addition to the vulnerability database. Keep the scan reports and image IDs with the release evidence.
+
+The manager accepts an optional `CAMPUSLAB_GATEWAY_IMAGE_ID` containing a full local `sha256:` image ID. To evaluate a gateway update, build it under a separate Desktop tag, inspect its image ID, set this variable only in the test shell, then run `pnpm test:phase4`. The installed gateway remains available for rollback. Scan and verify the exact candidate before promotion. The [release assessment](release-readiness.md) records the tested configurations and the outstanding institutional release gates.
+
+For the December 5–6 Desktop gateway update, the rollback tag is `campuslab-desktop-gateway:rollback-d5b239e072f1`. If the promoted image causes an incident, drain active workspaces first. Retagging that saved image as `campuslab-desktop-gateway:1` affects newly provisioned gateways. It also restores the earlier package findings, so keep the rollback confined to the supervised Desktop environment.

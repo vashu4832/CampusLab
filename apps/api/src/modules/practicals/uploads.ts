@@ -44,105 +44,116 @@ export function artifactRoutes(db: DB, store: () => ObjectStore) {
   );
   r.post(
     "/practicals/:key/uploads",
-    run("submission.create", async (c, q) => {
-      const a = await assignment(c, id.parse(q.params.key));
-      open(a.dueAt);
-      const p = policy.parse(a.version.policy);
-      if (p.configuration.mode === "BROWSER_WORKSPACE")
-        throw new HttpError(422, "This practical does not accept file uploads");
-      const file = metadata.parse(q.body),
-        rule = p.configuration.files;
-      checkFile(file);
-      const recent = await c.tx.artifact.count({
-        where: {
-          institutionId: c.tenant,
-          memberId: c.member,
-          createdAt: { gte: new Date(Date.now() - 60000) },
-        },
-      });
-      if (recent >= 30)
-        throw new HttpError(
-          429,
-          "Upload limit reached. Try again in a minute.",
-        );
-      const where = mine(c, a.id),
-        existing = await c.tx.artifact.aggregate({
+    run(
+      "submission.create",
+      async (c, q) => {
+        const a = await assignment(c, id.parse(q.params.key));
+        open(a.dueAt);
+        const p = policy.parse(a.version.policy);
+        if (p.configuration.mode === "BROWSER_WORKSPACE")
+          throw new HttpError(
+            422,
+            "This practical does not accept file uploads",
+          );
+        const file = metadata.parse(q.body),
+          rule = p.configuration.files;
+        checkFile(file);
+        const recent = await c.tx.artifact.count({
           where: {
-            ...where,
-            evidence: null,
-            state: { in: ["PENDING_UPLOAD", "SCANNING", "CLEAN"] },
+            institutionId: c.tenant,
+            memberId: c.member,
+            createdAt: { gte: new Date(Date.now() - 60000) },
           },
-          _count: true,
-          _sum: { bytes: true },
         });
-      if (
-        existing._count >= rule.maxFiles ||
-        (existing._sum.bytes ?? 0) + file.bytes > rule.maxTotalBytes
-      )
-        throw new HttpError(
-          422,
-          "Remove a draft file to stay within the upload limit",
+        if (recent >= 30)
+          throw new HttpError(
+            429,
+            "Upload limit reached. Try again in a minute.",
+          );
+        const where = mine(c, a.id),
+          existing = await c.tx.artifact.aggregate({
+            where: {
+              ...where,
+              evidence: null,
+              state: { in: ["PENDING_UPLOAD", "SCANNING", "CLEAN"] },
+            },
+            _count: true,
+            _sum: { bytes: true },
+          });
+        if (
+          existing._count >= rule.maxFiles ||
+          (existing._sum.bytes ?? 0) + file.bytes > rule.maxTotalBytes
+        )
+          throw new HttpError(
+            422,
+            "Remove a draft file to stay within the upload limit",
+          );
+        if ((await c.tx.attempt.count({ where })) >= p.maxAttempts)
+          throw new HttpError(409, "Attempt limit reached");
+        const expiresAt = new Date(
+          Math.min(Date.now() + 300000, a.dueAt.getTime()),
         );
-      if ((await c.tx.attempt.count({ where })) >= p.maxAttempts)
-        throw new HttpError(409, "Attempt limit reached");
-      const expiresAt = new Date(
-        Math.min(Date.now() + 300000, a.dueAt.getTime()),
-      );
-      const artifact = await c.tx.artifact.create({
-        data: { ...where, ...file, expiresAt },
-      });
-      const signed = await store().upload(
-        artifact.id,
-        file.mime,
-        file.bytes,
-        expiresAt,
-      );
-      await audit(c.tx, c.tenant, c.actor, "artifact.intent", artifact.id);
-      return { id: artifact.id, ...signed };
-    }),
+        const artifact = await c.tx.artifact.create({
+          data: { ...where, ...file, expiresAt },
+        });
+        const signed = await store().upload(
+          artifact.id,
+          file.mime,
+          file.bytes,
+          expiresAt,
+        );
+        await audit(c.tx, c.tenant, c.actor, "artifact.intent", artifact.id);
+        return { id: artifact.id, ...signed };
+      },
+      true,
+    ),
   );
   r.post(
     "/practicals/:key/uploads/:file/finalize",
-    run("submission.create", async (c, q) => {
-      const a = await assignment(c, id.parse(q.params.key));
-      open(a.dueAt);
-      const f = await c.tx.artifact.findFirstOrThrow({
-        where: {
-          ...mine(c, a.id),
-          id: id.parse(q.params.file),
-          evidence: null,
-        },
-      });
-      if (f.state !== "PENDING_UPLOAD") return { state: f.state };
-      if (f.expiresAt.getTime() <= Date.now())
-        throw new HttpError(409, "Upload intent expired");
-      const storage = store();
-      let stat;
-      try {
-        stat = await storage.client.statObject(
-          storage.bucket,
-          "incoming/" + f.id,
-        );
-      } catch (e) {
-        if (
-          (e as { code?: string }).code === "NotFound" ||
-          (e as { code?: string }).code === "NoSuchKey"
-        )
-          throw new HttpError(409, "Upload has not arrived");
-        throw e;
-      }
-      const valid = stat.size === f.bytes;
-      const updated = await c.tx.artifact.update({
-        where: { id: f.id },
-        data: {
-          state: valid ? "SCANNING" : "REJECTED",
-          detail: valid ? null : "Object size mismatch",
-        },
-        select: fields,
-      });
-      await audit(c.tx, c.tenant, c.actor, "artifact.finalize", f.id);
-      return updated;
-    }),
+    run(
+      "submission.create",
+      async (c, q) => {
+        const a = await assignment(c, id.parse(q.params.key));
+        open(a.dueAt);
+        const f = await c.tx.artifact.findFirstOrThrow({
+          where: {
+            ...mine(c, a.id),
+            id: id.parse(q.params.file),
+            evidence: null,
+          },
+        });
+        if (f.state !== "PENDING_UPLOAD") return { state: f.state };
+        if (f.expiresAt.getTime() <= Date.now())
+          throw new HttpError(409, "Upload intent expired");
+        const storage = store();
+        let stat;
+        try {
+          stat = await storage.client.statObject(
+            storage.bucket,
+            "incoming/" + f.id,
+          );
+        } catch (e) {
+          if (
+            (e as { code?: string }).code === "NotFound" ||
+            (e as { code?: string }).code === "NoSuchKey"
+          )
+            throw new HttpError(409, "Upload has not arrived");
+          throw e;
+        }
+        const valid = stat.size === f.bytes;
+        const updated = await c.tx.artifact.update({
+          where: { id: f.id },
+          data: {
+            state: valid ? "SCANNING" : "REJECTED",
+            detail: valid ? null : "Object size mismatch",
+          },
+          select: fields,
+        });
+        await audit(c.tx, c.tenant, c.actor, "artifact.finalize", f.id);
+        return updated;
+      },
+      true,
+    ),
   );
   r.delete(
     "/practicals/:key/uploads/:file",

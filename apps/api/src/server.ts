@@ -1,6 +1,6 @@
 import { Agent, createServer } from "node:http";
 import { realtime } from "./modules/realtime.js";
-import {gatewayAccess} from "./modules/workspaces/access.js";
+import { gatewayAccess } from "./modules/workspaces/access.js";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Redis } from "ioredis";
@@ -36,20 +36,32 @@ redis.on("error", () => log.warn("Redis unavailable"));
 const storage = new Client({
   endPoint: env.MINIO_ENDPOINT,
   port: env.MINIO_PORT,
-  useSSL: false,
+  useSSL: process.env.MINIO_TLS === "true",
   accessKey: env.MINIO_ROOT_USER,
   secretKey: env.MINIO_ROOT_PASSWORD,
 });
 storage.setRequestOptions({ agent: new Agent({ timeout: 3000 }) });
+async function check(name: string, probe: () => Promise<unknown>) {
+  const start = Date.now();
+  try {
+    await probe();
+  } catch (error) {
+    log.warn(
+      { dependency: name, elapsedMs: Date.now() - start },
+      "Readiness check failed",
+    );
+    throw error;
+  }
+}
 const app = createApp(async () => {
   await Promise.all([
-    db.institution.count(),
-    redis.ping(),
-    storage.listBuckets(),
+    check("postgres", () => db.institution.count()),
+    check("redis", () => redis.ping()),
+    check("minio", () => storage.listBuckets()),
   ]);
 });
 const server = createServer(app);
-app.use("/internal/workspaces",gatewayAccess(db,process.env));
+app.use("/internal/workspaces", gatewayAccess(db, process.env));
 const live = realtime(server, db, process.env);
 app.use(
   "/api",

@@ -16,6 +16,8 @@
     "test:phase1": "node --env-file=.env scripts/test-phase1.mjs",
     "institution:create": "pnpm --filter @campuslab/api bootstrap",
     "test:phase4": "node --env-file=.env scripts/test-phase1.mjs --workspaces",
+    "test:classroom": "node --env-file=.env scripts/test-phase1.mjs --classroom",
+    "test:classroom-http": "node --env-file=.env scripts/test-phase1.mjs --practicals --classroom-http",
     "test:phase2": "node --env-file=.env scripts/test-phase1.mjs --practicals",
     "test:sessions": "node --env-file=.env scripts/test-phase1.mjs --sessions"
   },

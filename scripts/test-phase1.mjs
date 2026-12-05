@@ -7,11 +7,17 @@ if (url.host !== "127.0.0.1:15432")
 url.pathname = "/campuslab_phase1_test";
 url.searchParams.set("connect_timeout", "45");
 const sessionsOnly = process.argv.includes("--sessions");
-const workspace = process.argv.includes("--workspaces");
-const phase2 = workspace || process.argv.includes("--practicals") || sessionsOnly;
+const classroom = process.argv.includes("--classroom");
+const workspace = classroom || process.argv.includes("--workspaces");
+const phase2 =
+  workspace || process.argv.includes("--practicals") || sessionsOnly;
 const env = {
   ...process.env,
   WORKSPACE_TEST: workspace ? "1" : "0",
+  ...(process.argv.includes("--classroom-http")
+    ? { CLASSROOM_PROBE: "1" }
+    : {}),
+  ...(classroom ? { WORKSPACE_CAPACITY: "2", CLASSROOM_IDE_TEST: "1" } : {}),
   DATABASE_URL: url.href,
   SESSIONS_ONLY: sessionsOnly ? "1" : "0",
   [phase2 ? "PHASE2_TEST" : "PHASE1_TEST"]: "1",
@@ -27,7 +33,17 @@ for (const args of [
       : "apps/api/test/phase1.test.ts",
     "--testTimeout",
     "60000",
-    ...(workspace ? ["-t","opens real Theia|verifies hybrid submission"] : []),
+    ...(classroom || process.argv.includes("--classroom-http")
+      ? ["--silent=false"]
+      : []),
+    ...(process.argv.includes("--classroom-http")
+      ? ["-t", "measures a two-student"]
+      : []),
+    ...(classroom
+      ? ["-t", "measures concurrent workspace"]
+      : workspace
+        ? ["-t", "opens real Theia|verifies hybrid submission"]
+        : []),
     ...(sessionsOnly
       ? ["-t", "publishes immutable|enforces session transitions"]
       : []),
@@ -40,5 +56,3 @@ for (const args of [
   );
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-
-
