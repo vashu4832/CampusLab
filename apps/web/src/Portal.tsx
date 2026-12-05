@@ -1,3 +1,4 @@
+import { Dashboard } from "./Dashboard";
 import { Sessions } from "./Sessions";
 import { Practicals } from "./practicals/Practicals";
 import { useEffect, useState } from "react";
@@ -20,7 +21,8 @@ function SignIn({ done }: { done: () => void }) {
     onSuccess: done,
   });
   return (
-    <section>
+    <section className="sign-in">
+      <span className="brand">CampusLab</span>
       <h1>Sign in to CampusLab</h1>
       <form onSubmit={handleSubmit((v) => mutation.mutate(v))}>
         <label>
@@ -155,16 +157,40 @@ function Workspace({
     );
   return (
     <>
-      <h1>{admin ? "Academic administration" : "My subjects"}</h1>
-      {admin ? (
-        <Management base={base} units={units.data} />
-      ) : (
-        <>
-          <UnitList units={units.data} />
-          <Sessions base={base} tenant={tenant} faculty={faculty} />
-          <Practicals base={base} subjects={units.data} faculty={faculty} />
-        </>
-      )}
+      <div className="shell">
+        <aside>
+          <nav aria-label="Workspace navigation">
+            <a href="#overview">Overview</a>
+            <a href="#academics">{admin ? "Administration" : "Subjects"}</a>
+            {!admin && (
+              <>
+                <a href="#sessions">Lab sessions</a>
+                <a href="#practicals">Practicals</a>
+              </>
+            )}
+          </nav>
+        </aside>
+        <div className="content">
+          <Dashboard
+            base={base}
+            admin={admin}
+            faculty={faculty}
+            units={units.data}
+          />
+          <h2 id="academics">
+            {admin ? "Academic administration" : "My subjects"}
+          </h2>
+          {admin ? (
+            <Management base={base} units={units.data} />
+          ) : (
+            <>
+              <UnitList units={units.data} />
+              <Sessions base={base} tenant={tenant} faculty={faculty} />
+              <Practicals base={base} subjects={units.data} faculty={faculty} />
+            </>
+          )}
+        </div>
+      </div>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirm";
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -84,7 +85,7 @@ export function Sessions({
     onSuccess: () => cache.invalidateQueries({ queryKey: key }),
   });
   return (
-    <section>
+    <section id="sessions">
       <h2>Lab sessions</h2>
       {faculty && (
         <details>
@@ -161,10 +162,10 @@ export function Sessions({
               <button
                 key={state}
                 disabled={change.isPending}
-                onClick={() => {
+                onClick={async () => {
                   if (
                     state !== "COMPLETED" ||
-                    window.confirm("Complete this session?")
+                    (await confirmAction("Complete this session?"))
                   )
                     change.mutate({
                       path: "/" + selected + "/state",

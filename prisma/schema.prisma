@@ -65,27 +65,34 @@ model RolePermission {
 }
 
 model Membership {
-  workspaces    Workspace[]
-  attendance    Attendance[]
-  notices       SessionNotice[]
-  practicals    Practical[]
-  artifacts     Artifact[]
-  attempts      Attempt[]
-  id            String           @id @default(uuid()) @db.Uuid
-  institutionId String           @db.Uuid
-  accountId     String           @db.Uuid
-  roleName      String
-  active        Boolean          @default(true)
-  account       Account          @relation(fields: [accountId], references: [id])
-  institution   Institution      @relation(fields: [institutionId], references: [id])
-  role          Role             @relation(fields: [roleName], references: [name])
-  assignments   AcademicAccess[]
+  inbox           Notification[]
+  testPlans       TestPlan[]
+  requestedRuns   EvaluationRun[]
+  evaluated       GradeRevision[]
+  authoredRubrics Rubric[]
+  workspaces      Workspace[]
+  attendance      Attendance[]
+  notices         SessionNotice[]
+  practicals      Practical[]
+  artifacts       Artifact[]
+  attempts        Attempt[]
+  id              String           @id @default(uuid()) @db.Uuid
+  institutionId   String           @db.Uuid
+  accountId       String           @db.Uuid
+  roleName        String
+  active          Boolean          @default(true)
+  account         Account          @relation(fields: [accountId], references: [id])
+  institution     Institution      @relation(fields: [institutionId], references: [id])
+  role            Role             @relation(fields: [roleName], references: [name])
+  assignments     AcademicAccess[]
 
   @@unique([institutionId, accountId])
   @@unique([institutionId, id])
 }
 
 model AcademicUnit {
+  notifications Notification[]
+  rubrics       Rubric[]
   practicals    Practical[]
   id            String           @id @default(uuid()) @db.Uuid
   institutionId String           @db.Uuid
@@ -110,6 +117,7 @@ model AcademicAccess {
   subject       AcademicUnit @relation(fields: [institutionId, subjectId], references: [institutionId, id], onDelete: Cascade)
 
   @@id([institutionId, memberId, subjectId])
+  @@index([subjectId, memberId])
 }
 
 model AuditEvent {
@@ -175,6 +183,7 @@ model PracticalVersion {
 }
 
 model PracticalAssignment {
+  testPlans     TestPlan[]
   sessions      LabSession[]
   id            String           @id @default(uuid()) @db.Uuid
   institutionId String           @db.Uuid
@@ -208,9 +217,12 @@ model Artifact {
 
   @@unique([institutionId, assignmentId, memberId, id])
   @@index([state, expiresAt])
+  @@index([institutionId, memberId, createdAt])
 }
 
 model Attempt {
+  runs              EvaluationRun[]
+  grades            GradeRevision[]
   workspaceSnapshot WorkspaceSnapshot?
   id                String              @id @default(uuid()) @db.Uuid
   institutionId     String              @db.Uuid
@@ -226,6 +238,7 @@ model Attempt {
   @@unique([institutionId, assignmentId, memberId, id])
   @@unique([assignmentId, memberId, number])
   @@unique([assignmentId, memberId, requestId])
+  @@index([institutionId, submittedAt])
 }
 
 model AttemptFile {
@@ -379,4 +392,115 @@ model WorkspaceSnapshot {
 
   @@unique([institutionId, memberId, workspaceId])
   @@unique([institutionId, assignmentId, memberId, attemptId])
+}
+
+model Rubric {
+  id            String          @id @default(uuid()) @db.Uuid
+  institutionId String          @db.Uuid
+  subjectId     String          @db.Uuid
+  authorId      String          @db.Uuid
+  name          String
+  criteria      Json
+  revision      Int             @default(1)
+  published     Boolean         @default(false)
+  subject       AcademicUnit    @relation(fields: [institutionId, subjectId], references: [institutionId, id])
+  author        Membership      @relation(fields: [institutionId, authorId], references: [institutionId, id])
+  grades        GradeRevision[]
+
+  @@unique([institutionId, id])
+  @@index([institutionId, subjectId])
+}
+
+enum GradeState {
+  DRAFT
+  FINAL
+  PUBLISHED
+  RESUBMISSION_REQUESTED
+}
+
+model GradeRevision {
+  id            String     @id @default(uuid()) @db.Uuid
+  institutionId String     @db.Uuid
+  assignmentId  String     @db.Uuid
+  memberId      String     @db.Uuid
+  attemptId     String     @db.Uuid
+  evaluatorId   String     @db.Uuid
+  rubricId      String     @db.Uuid
+  revision      Int
+  state         GradeState
+  scores        Json
+  points        Decimal    @db.Decimal(8, 2)
+  maximum       Int
+  feedback      String
+  privateNotes  String
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  attempt       Attempt    @relation(fields: [institutionId, assignmentId, memberId, attemptId], references: [institutionId, assignmentId, memberId, id])
+  evaluator     Membership @relation(fields: [institutionId, evaluatorId], references: [institutionId, id])
+  rubric        Rubric     @relation(fields: [institutionId, rubricId], references: [institutionId, id])
+
+  @@unique([attemptId, revision])
+  @@index([institutionId, memberId, state, createdAt])
+}
+
+model TestPlan {
+  id            String              @id @default(uuid()) @db.Uuid
+  institutionId String              @db.Uuid
+  assignmentId  String              @db.Uuid
+  authorId      String              @db.Uuid
+  cases         Json
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  assignment    PracticalAssignment @relation(fields: [institutionId, assignmentId], references: [institutionId, id])
+  author        Membership          @relation(fields: [institutionId, authorId], references: [institutionId, id])
+  runs          EvaluationRun[]
+
+  @@unique([institutionId, assignmentId, id])
+  @@index([assignmentId, createdAt])
+}
+
+enum RunState {
+  QUEUED
+  RUNNING
+  COMPLETE
+  FAILED
+}
+
+model EvaluationRun {
+  id            String     @id @default(uuid()) @db.Uuid
+  institutionId String     @db.Uuid
+  assignmentId  String     @db.Uuid
+  attemptId     String     @db.Uuid
+  memberId      String     @db.Uuid
+  requesterId   String     @db.Uuid
+  planId        String     @db.Uuid
+  state         RunState   @default(QUEUED)
+  results       Json?
+  error         String?
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  startedAt     DateTime?  @db.Timestamptz(3)
+  endedAt       DateTime?  @db.Timestamptz(3)
+  requester     Membership @relation(fields: [institutionId, requesterId], references: [institutionId, id])
+  plan          TestPlan   @relation(fields: [institutionId, assignmentId, planId], references: [institutionId, assignmentId, id])
+  attempt       Attempt    @relation(fields: [institutionId, assignmentId, memberId, attemptId], references: [institutionId, assignmentId, memberId, id])
+
+  @@index([state, createdAt])
+  @@index([attemptId, createdAt])
+}
+
+model Notification {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String        @db.Uuid
+  memberId      String        @db.Uuid
+  subjectId     String?       @db.Uuid
+  assignmentId  String?       @db.Uuid
+  attemptId     String?       @db.Uuid
+  workspaceId   String?       @db.Uuid
+  kind          String
+  message       String
+  deliverAt     DateTime      @default(now()) @db.Timestamptz(3)
+  until         DateTime?     @db.Timestamptz(3)
+  readAt        DateTime?     @db.Timestamptz(3)
+  member        Membership    @relation(fields: [institutionId, memberId], references: [institutionId, id])
+  subject       AcademicUnit? @relation(fields: [institutionId, subjectId], references: [institutionId, id])
+
+  @@index([institutionId, memberId, deliverAt])
 }

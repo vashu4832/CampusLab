@@ -139,7 +139,7 @@ export function practicalRoutes(db: DB, store: () => ObjectStore) {
         throw new HttpError(403, "Permission denied");
       return c.tx.practicalAssignment.findMany({
         where: { institutionId: c.tenant, version: { practical: scope(c) } },
-        include: { version: true },
+        include: { version: {include:{practical:{select:{subjectId:true}}}} },
         orderBy: { dueAt: "asc" },
       });
     }),

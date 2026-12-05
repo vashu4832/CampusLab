@@ -1,3 +1,4 @@
+import { confirmAction } from "../confirm";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
@@ -126,6 +127,18 @@ export function Workspaces({
             {w.runtime} · {w.state} {w.command && " · " + w.command}
           </p>
           <p>Expires {new Date(w.expiresAt).toLocaleString()}</p>
+          {["RUNNING", "SUSPENDED"].includes(w.state) &&
+            Date.parse(w.expiresAt) - Date.now() < 600000 && (
+              <p role="status">
+                This workspace expires in under ten minutes. Save and submit
+                your files before expiry.
+              </p>
+            )}
+          {w.state === "PROVISIONING" && (
+            <p role="status">
+              Starting the isolated IDE and checking its connection…
+            </p>
+          )}
           {w.error && <p role="alert">{w.error}</p>}
           {!faculty &&
             !w.command &&
@@ -159,9 +172,9 @@ export function Workspaces({
                       disabled={
                         change.isPending || (hybrid && !artifactIds.length)
                       }
-                      onClick={() => {
+                      onClick={async () => {
                         if (
-                          window.confirm(
+                          await confirmAction(
                             "Submit the saved workspace files and end this workspace?",
                           )
                         )
@@ -185,9 +198,9 @@ export function Workspaces({
                 </button>
                 <button
                   disabled={change.isPending}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      window.confirm(
+                      await confirmAction(
                         "Terminate this workspace and discard unsubmitted files?",
                       )
                     )

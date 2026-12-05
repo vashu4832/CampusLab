@@ -58,3 +58,31 @@ The final regression run after the recovery test exited 0. The session, submissi
 This Desktop deployment defaults to one active workspace. The earlier of two hours, session end and assignment deadline closes access. Suspending preserves the temporary project. Container or host loss discards unsubmitted files. Submissions are bounded to 512 entries, 2 MiB per file and 8 MiB total. Faculty monitor status and submitted work. Multi-host scheduling, public HTTPS ingress and concurrent classroom load have not been validated. See [setup and isolation](security/workspace-isolation.md) and [workspace API](api/workspaces.md).
 
 
+
+## December 5 implementation
+
+The initial Git worktree was clean. The five migrations and existing scoped API, receipt, scanner and workspace modules form the baseline. Evaluation and notification workers currently have foundation queues. The implementation order is universal attachments, grading and rubric history, scoped analytics and notifications, portal redesign, then security review and regression verification.
+
+The student uploader now accepts multiple files by picker or drop. New intents always sign opaque bytes and enforce a 10 MiB individual limit, existing count and aggregate quotas, sanitized names and a per-member reservation rate. The scanner still promotes only the exact bytes checked by ClamAV. Existing receipt and workspace submission contracts are retained. No schema migration was needed for this change.
+
+Manual grading and rubric publication are integrated into submission receipts. The development and test databases accepted the additive grading migration. All six typechecks and both builds passed. Six live practical scenarios passed, including the 10 MiB boundary, scan and quarantine, scoped download, private drafts, weighted marks, grade publication and denial of peer access. The execution worker and its test-plan migration are implemented; the real Theia regression now checks passing and failing cases against the submitted Python snapshot.
+
+The evaluation worker passed real C, C++, Java, Python, SQLite, Node/JavaScript and PHP cases. Both Phase 4 Edge/Docker scenarios passed with a scored Python snapshot. The inbox migration is applied in development and test. Seven practical integration scenarios passed with scoped analytics, publication notifications and read-state isolation. Security verification traced the overlapping-query warning to concurrent calls inside Prisma's PgTransaction query interpreter. Package upgrades and the final redesigned-browser tests are undergoing verification.
+
+### December 5 final Desktop verification
+
+| Check | Result |
+| --- | --- |
+| Migration integrity | Both development and test databases had nine finished migrations with matching checksums. The new grading, evaluation and notification tables were readable in both. All four new migrations were additive. |
+| Static checks and builds | Six package TypeScript checks, ESLint and uncached API and web production builds passed. |
+| Combined regression | Foundation tests, worker pings, private object-storage checks, six identity/academic scenarios and seven practical, session, grading and analytics scenarios passed. |
+| Browser workflows | Edge verified a student upload and receipt, faculty publication and the student's feedback on a 390-pixel viewport. The separate two-scenario workspace suite passed in 157 seconds, including real Theia editing, snapshot submission, graded execution, authorization, hybrid evidence, expiry and recovery. |
+| Sandbox and cleanup | Both the workspace template probe and isolated grading checks passed for seven runtimes. Docker returned no labeled workspace containers, workspace volumes, grading containers or probes after testing. The test database contained zero workspaces awaiting cleanup. |
+| Services | Both direct and web-proxied API readiness returned ready. Desktop PostgreSQL and ClamAV reported healthy. Redis and MinIO passed application checks. ClamAV reported signature database 28200 dated December 3. |
+| Performance sample | A tenant-filtered receipt query sorted by submission time returned two rows from 45 test receipts in 0.541 ms of PostgreSQL execution time with five shared-buffer hits. PostgreSQL chose a sequential scan at this size. This sample does not establish classroom throughput. |
+| Recovery | A custom-format test database backup restored into a scratch database. Ledger, receipt, grade and snapshot counts matched before the ninth migration. The final scratch database lookup returned no rows. The paired PostgreSQL and MinIO restore remains untested. |
+| Dependency audit | Zero critical or high advisories remained. Three moderate stream-json advisories remain through the MinIO SDK. See the operations notes for exposure and the PostgreSQL driver warning. |
+
+The implementation and verification used the Desktop checkout and Compose project. Git whitespace checks passed. The new and modified files remain in the working tree. Instructions for local startup are in [the README](../README.md). See [grading and execution APIs](api/evaluations.md), [analytics and notifications](architecture/analytics-and-notifications.md), [upload security](security/file-upload-security.md) and [operations](operations.md) for implementation and deployment details.
+
+The local gates exercise representative workflows. They do not individually exercise every visible control, including the faculty source-preview widget, or establish full accessibility conformance. Public HTTPS, image vulnerability scanning, multi-host operation, classroom concurrency, and coordinated object-storage disaster recovery need separate verification.

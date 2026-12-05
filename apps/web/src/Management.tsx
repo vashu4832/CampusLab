@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirm";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Unit, type Member } from "./api";
@@ -226,11 +227,11 @@ export function Management({ base, units }: { base: string; units: Unit[] }) {
               </summary>
               <p>{m.account.email}</p>
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   const d = new FormData(e.currentTarget);
                   if (
-                    window.confirm(
+                    await confirmAction(
                       "Apply this membership change? Changing role or deactivating removes subject assignments.",
                     )
                   )
@@ -296,8 +297,8 @@ export function Management({ base, units }: { base: string; units: Unit[] }) {
               {members.data?.find((m) => m.id === a.memberId)?.account.name} ·{" "}
               {units.find((u) => u.id === a.subjectId)?.name}{" "}
               <button
-                onClick={() => {
-                  if (window.confirm("Remove this subject assignment?"))
+                onClick={async () => {
+                  if (await confirmAction("Remove this subject assignment?"))
                     save.mutate({
                       path: "/assignments/" + a.memberId + "/" + a.subjectId,
                       method: "DELETE",

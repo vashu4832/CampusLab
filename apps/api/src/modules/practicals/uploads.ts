@@ -52,7 +52,19 @@ export function artifactRoutes(db: DB, store: () => ObjectStore) {
         throw new HttpError(422, "This practical does not accept file uploads");
       const file = metadata.parse(q.body),
         rule = p.configuration.files;
-      checkFile(file, rule);
+      checkFile(file);
+      const recent = await c.tx.artifact.count({
+        where: {
+          institutionId: c.tenant,
+          memberId: c.member,
+          createdAt: { gte: new Date(Date.now() - 60000) },
+        },
+      });
+      if (recent >= 30)
+        throw new HttpError(
+          429,
+          "Upload limit reached. Try again in a minute.",
+        );
       const where = mine(c, a.id),
         existing = await c.tx.artifact.aggregate({
           where: {
@@ -154,7 +166,7 @@ export function artifactRoutes(db: DB, store: () => ObjectStore) {
       const reviewer = c.permissions.has("submission.review");
       if (!reviewer && !c.permissions.has("submission.create"))
         throw new HttpError(403, "Permission denied");
-      return c.tx.attempt.findMany({
+      const attempts = await c.tx.attempt.findMany({
         where: {
           institutionId: c.tenant,
           assignmentId: a.id,
@@ -162,10 +174,26 @@ export function artifactRoutes(db: DB, store: () => ObjectStore) {
         },
         include: {
           ...files,
+          grades: {
+            take: 1,
+            orderBy: { revision: "desc" },
+            select: { state: true },
+          },
           member: { select: { account: { select: { name: true } } } },
         },
         orderBy: { submittedAt: "desc" },
       });
+      return attempts.map(({ grades, ...attempt }) => ({
+        ...attempt,
+        evaluationStatus:
+          grades[0]?.state === "FINAL" || grades[0]?.state === "DRAFT"
+            ? "Under evaluation"
+            : grades[0]?.state === "PUBLISHED"
+              ? "Published"
+              : grades[0]?.state === "RESUBMISSION_REQUESTED"
+                ? "Resubmission requested"
+                : "Pending review",
+      }));
     }),
   );
   r.post(

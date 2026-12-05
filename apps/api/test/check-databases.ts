@@ -54,14 +54,17 @@ for (const database of ["campuslab", "campuslab_phase1_test"]) {
     await db.attempt.count();
     await db.workspace.count();
     await db.workspaceSnapshot.count();
+    await db.rubric.count();
+    await db.gradeRevision.count();
+    await db.evaluationRun.count();
+    await db.notification.count();
     console.log(
       database +
         ": " +
         ledger.length +
-        " finished migrations match the repository; session, submission and workspace tables readable",
+        " finished migrations match the repository; session, submission, workspace, grading and inbox tables readable",
     );
   } finally {
     await db.$disconnect();
   }
 }
-

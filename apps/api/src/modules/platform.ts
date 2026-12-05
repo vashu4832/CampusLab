@@ -1,8 +1,12 @@
+import { insights } from "./insights.js";
+import { reviewQueue } from "./review-queue.js";
+import { evaluationRuns } from "./evaluation-runs.js";
+import { gradingRoutes } from "./grading.js";
 import express, { type ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { authModule } from "./auth.js";
 import { academics } from "./academics.js";
-import {workspaceRoutes} from "./workspaces/routes.js";
+import { workspaceRoutes } from "./workspaces/routes.js";
 import { sessions, type SessionSignal } from "./sessions.js";
 import { practicalRoutes } from "./practicals/routes.js";
 import { objectStore, type ObjectStore } from "./practicals/storage.js";
@@ -17,6 +21,10 @@ export function platform(
   api.use(express.json({ limit: "64kb" }));
   api.use(authModule(db, env, limit));
   api.use("/institutions/:institutionId", academics(db));
+  api.use("/institutions/:institutionId", gradingRoutes(db));
+  api.use("/institutions/:institutionId", reviewQueue(db));
+  api.use("/institutions/:institutionId", insights(db));
+  api.use("/institutions/:institutionId", evaluationRuns(db));
   api.use("/institutions/:institutionId", workspaceRoutes(db));
   api.use("/institutions/:institutionId", sessions(db, signal));
   let storage: ObjectStore | undefined;

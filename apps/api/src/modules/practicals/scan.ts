@@ -2,7 +2,7 @@ import { createConnection } from "node:net";
 import { createHash } from "node:crypto";
 import type { DB } from "../contracts.js";
 import type { ObjectStore } from "./storage.js";
-import { signatureMatches } from "./policy.js";
+
 export function clamScan(
   bytes: Buffer,
   host: string,
@@ -24,8 +24,10 @@ export function clamScan(
       const length = Buffer.alloc(4);
       length.writeUInt32BE(bytes.length);
       socket.write("zINSTREAM\0");
-      socket.write(length);
-      socket.write(bytes);
+      if (bytes.length) {
+        socket.write(length);
+        socket.write(bytes);
+      }
       socket.write(Buffer.alloc(4));
     });
     socket.on("data", (part) => {
@@ -65,12 +67,12 @@ export async function inspectArtifact(
     chunks.push(chunk);
   }
   const bytes = Buffer.concat(chunks);
-  if (total !== f.bytes || !signatureMatches(f.mime, bytes)) {
+  if (total !== f.bytes) {
     await db.artifact.updateMany({
       where: { id, state: "SCANNING" },
       data: {
         state: "REJECTED",
-        detail: "File contents do not match the declared format or size",
+        detail: "Stored bytes do not match the reserved size",
       },
     });
     return;

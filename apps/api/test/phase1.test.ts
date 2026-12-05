@@ -387,7 +387,10 @@ describe.skipIf(process.env.PHASE1_TEST !== "1")(
             await page.getByText("E2E · Browser department").waitFor();
           } else {
             await page.getByRole("heading", { name: "My subjects" }).waitFor();
-            await page.getByText("Private subject", { exact: false }).waitFor();
+            await page
+              .getByRole("listitem")
+              .filter({ hasText: "Private subject" })
+              .waitFor();
           }
           await page.getByRole("button", { name: "Sign out" }).click();
           await page.getByRole("button", { name: "Sign in" }).waitFor();

@@ -70,8 +70,6 @@ function Editor({
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           const files = {
-            formats: f.getAll("format"),
-            maxBytes: Number(f.get("mb")) * 1048576,
             maxFiles: Number(f.get("count")),
             maxTotalBytes: Number(f.get("total")) * 1048576,
           };
@@ -150,17 +148,6 @@ function Editor({
         {mode !== "BROWSER_WORKSPACE" && (
           <fieldset>
             <legend>Upload requirements</legend>
-            {["pdf", "png", "jpg", "txt"].map((x) => (
-              <label key={x}>
-                <input
-                  type="checkbox"
-                  name="format"
-                  value={x}
-                  defaultChecked={(cfg?.files?.formats ?? ["pdf"]).includes(x)}
-                />
-                {x.toUpperCase()}
-              </label>
-            ))}
             <label>
               Maximum files
               <input
@@ -173,17 +160,6 @@ function Editor({
               />
             </label>
             <label>
-              MiB per file
-              <input
-                type="number"
-                name="mb"
-                required
-                min={1}
-                max={16}
-                defaultValue={(cfg?.files?.maxBytes ?? 4194304) / 1048576}
-              />
-            </label>
-            <label>
               Total MiB
               <input
                 type="number"
@@ -191,7 +167,7 @@ function Editor({
                 name="total"
                 min={1}
                 max={64}
-                defaultValue={(cfg?.files?.maxTotalBytes ?? 8388608) / 1048576}
+                defaultValue={(cfg?.files?.maxTotalBytes ?? 33554432) / 1048576}
               />
             </label>
           </fieldset>

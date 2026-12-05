@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file=../../.env --watch src/main.ts",
-    "start": "node --env-file=../../.env src/main.ts",
+    "dev": "node --env-file=../../.env --import tsx --watch src/main.ts",
+    "start": "node --env-file=../../.env --import tsx src/main.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@campuslab/worker-runtime": "workspace:*"
+    "@campuslab/worker-runtime": "workspace:*",
+    "@campuslab/api": "workspace:*",
+    "tsx": "^4",
+    "@prisma/adapter-pg": "^7"
   }
 }

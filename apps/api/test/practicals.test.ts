@@ -18,7 +18,7 @@ import { chromium } from "@playwright/test";
 describe.skipIf(process.env.PHASE2_TEST !== "1")(
   "Published practicals and scanned evidence",
   () => {
-    let manager: ChildProcess;
+    let manager: ChildProcess, evaluator: ChildProcess;
     let live: ReturnType<typeof realtime>;
     let db: PrismaClient,
       server: Server,
@@ -27,6 +27,7 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
       base: string,
       subject: string,
       teacher: string,
+      admin: string,
       learner: string,
       outsider: string,
       peer: string,
@@ -47,7 +48,7 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
           formats: ["txt", "pdf"],
           maxFiles: 2,
           maxBytes: 10000,
-          maxTotalBytes: 16000,
+          maxTotalBytes: 32 * 1024 * 1024,
         },
       },
       maxAttempts: 2,
@@ -166,6 +167,17 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
           stdio: "inherit",
           windowsHide: true,
         });
+      if (process.env.WORKSPACE_TEST === "1")
+        evaluator = spawn(
+          process.execPath,
+          ["--import", "tsx", "src/main.ts"],
+          {
+            cwd: resolve("apps/evaluation-worker"),
+            env,
+            stdio: "inherit",
+            windowsHide: true,
+          },
+        );
       app.use(express.static(resolve("apps/web/dist")));
       live = realtime(server, db, { ...env, FRONTEND_ORIGIN: origin });
       const hash = await bcrypt.hash(password, 12);
@@ -199,6 +211,7 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
       teacher = await user("Faculty", "FACULTY", true);
       learner = await user("Learner", "STUDENT", true);
       peer = await user("Peer", "STUDENT", true);
+      admin = await user("Administrator", "ADMIN", false);
       outsider = await user("Unassigned", "FACULTY", false);
       if (process.env.SESSIONS_ONLY !== "1")
         worker = spawn(
@@ -214,6 +227,7 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
     }, 60000);
     afterAll(async () => {
       manager?.kill();
+      evaluator?.kill();
       worker?.kill();
       if (live) await live.close();
       if (server?.listening) {
@@ -386,6 +400,37 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
             snap.attemptId +
             "/workspace";
           expect((await call(base + download, "POST", peer)).status).toBe(404);
+
+          const practicalUrl = "/practicals/" + assignment.id;
+          const plan = await ok(practicalUrl + "/test-plans", "POST", teacher, {
+            cases: [
+              {
+                name: "Program output",
+                input: "",
+                expected: "CampusLab",
+                marks: 5,
+              },
+              {
+                name: "Different output",
+                input: "",
+                expected: "Different",
+                marks: 3,
+              },
+            ],
+          });
+          const runsUrl =
+            practicalUrl + "/attempts/" + snap.attemptId + "/runs";
+          await ok(runsUrl, "POST", teacher, { planId: plan.id });
+          await expect
+            .poll(async () => (await ok(runsUrl, "GET", teacher))[0].state, {
+              timeout: 100000,
+            })
+            .toBe("COMPLETE");
+          expect(
+            (await ok(runsUrl, "GET", teacher))[0].results.map(
+              (r: { awarded: number }) => r.awarded,
+            ),
+          ).toEqual([5, 0]);
           const link = await ok(download, "POST", teacher);
           const archive = await (await fetch(link.url)).json();
           expect(
@@ -635,19 +680,52 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
         }),
       ).rejects.toThrow();
     });
-    it("rejects unsupported formats and mismatched bytes and quarantines the antivirus test file", async () => {
+    it("accepts opaque attachments, rejects oversized intents and quarantines the antivirus test file", async () => {
       const path = "/practicals/" + assigned + "/uploads";
       expect(
         (
           await call(base + path, "POST", learner, {
             filename: "bad.zip",
             mime: "application/zip",
-            bytes: 10,
+            bytes: 10 * 1024 * 1024 + 1,
           })
         ).status,
       ).toBe(422);
-      const bad = await upload("bad.pdf", "application/pdf", "not a PDF");
-      await waitState(bad, "REJECTED");
+      expect(
+        (
+          await call(base + path, "POST", learner, {
+            filename: "../report.pdf",
+            bytes: 4,
+            mime: "text/plain",
+          })
+        ).status,
+      ).toBe(422);
+      const mismatch = await ok(path, "POST", learner, {
+        filename: "Makefile",
+        bytes: 4,
+        mime: "application/javascript",
+      });
+      expect(mismatch.formData["Content-Type"]).toBe(
+        "application/octet-stream",
+      );
+      const storage = store();
+      await storage.client.putObject(
+        bucket,
+        "incoming/" + mismatch.id,
+        Buffer.from("123"),
+        3,
+      );
+      expect(
+        (await ok(path + "/" + mismatch.id + "/finalize", "POST", learner))
+          .state,
+      ).toBe("REJECTED");
+      await ok(path + "/" + mismatch.id, "DELETE", learner);
+      const bad = await upload(
+        "research.xyz",
+        "application/pdf",
+        "x".repeat(10 * 1024 * 1024),
+      );
+      await waitState(bad, "CLEAN");
       const testFile =
         "X5O!P%@AP[4" +
         String.fromCharCode(92) +
@@ -706,7 +784,14 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
         "POST",
         teacher,
       );
-      expect(await (await fetch(d.url)).text()).toBe("voltage = 3.3 V");
+      const evidence = await fetch(d.url);
+      expect(evidence.headers.get("content-disposition")).toContain(
+        "attachment",
+      );
+      expect(evidence.headers.get("content-type")).toContain(
+        "application/octet-stream",
+      );
+      expect(await evidence.text()).toBe("voltage = 3.3 V");
       const next = await upload(
         "revision.txt",
         "text/plain",
@@ -740,6 +825,172 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
         ).size,
       ).toBe(15);
     }, 200000);
+    it("keeps drafts private and publishes criterion marks only to the submitting student", async () => {
+      const path =
+        "/practicals/" + assigned + "/attempts/" + receipt + "/grades";
+      const definition = {
+        name: "Reasoning",
+        criteria: [
+          {
+            name: "Logic",
+            instructions: "Explain the solution",
+            maximum: 20,
+            weight: 75,
+          },
+          {
+            name: "Presentation",
+            instructions: "Show results",
+            maximum: 10,
+            weight: 25,
+          },
+        ],
+      };
+      const rubric = await ok(
+        "/subjects/" + subject + "/rubrics",
+        "POST",
+        teacher,
+        definition,
+      );
+      await ok("/rubrics/" + rubric.id, "PATCH", teacher, {
+        ...definition,
+        publish: true,
+        revision: 1,
+      });
+      const grade = {
+        rubricId: rubric.id,
+        scores: [10, 10],
+        state: "FINAL",
+        revision: 0,
+        feedback: "Explain your choice.",
+        privateNotes: "Internal review only",
+      };
+      expect((await call(base + path, "POST", learner, grade)).status).toBe(
+        403,
+      );
+      expect((await call(base + path, "POST", outsider, grade)).status).toBe(
+        404,
+      );
+      expect(
+        (
+          await call(base + path, "POST", teacher, {
+            ...grade,
+            scores: [21, 0],
+          })
+        ).status,
+      ).toBe(422);
+      await ok(path, "POST", teacher, grade);
+      expect(await ok(path, "GET", learner)).toEqual([]);
+      expect((await call(base + path, "POST", teacher, grade)).status).toBe(
+        409,
+      );
+      await ok(path, "POST", teacher, {
+        ...grade,
+        state: "PUBLISHED",
+        revision: 1,
+      });
+      const [visible] = await ok(path, "GET", learner);
+      expect(Number(visible.points)).toBe(18.75);
+      expect(visible.feedback).toBe(grade.feedback);
+      expect(visible).not.toHaveProperty("privateNotes");
+      expect((await call(base + path, "GET", peer)).status).toBe(404);
+    });
+    it("derives scoped progress, filters the queue and delivers private grade notifications", async () => {
+      const scoped = await ok(
+        "/overview?days=7&subject=" + subject,
+        "GET",
+        learner,
+      );
+      expect(scoped.totals.published).toBe(1);
+      expect(scoped.totals.submissions).toBe(2);
+      expect(scoped.totals.performance).toBe(62.5);
+      expect((await ok("/overview", "GET", peer)).totals.submissions).toBe(0);
+      expect(
+        (await ok("/overview?subject=" + subject, "GET", outsider)).totals
+          .subjects,
+      ).toBe(0);
+      expect(
+        (await ok("/review-queue?state=PUBLISHED", "GET", teacher))[0].id,
+      ).toBe(receipt);
+      expect((await call(base + "/review-queue", "GET", peer)).status).toBe(
+        403,
+      );
+      const adminView = await ok("/overview", "GET", admin);
+      expect(
+        adminView.people.find(
+          (r: { roleName: string }) => r.roleName === "STUDENT",
+        )._count,
+      ).toBe(2);
+      expect(
+        (
+          await call(base + "/announcements", "POST", learner, {
+            message: "Unauthorized",
+          })
+        ).status,
+      ).toBe(403);
+      await ok("/announcements", "POST", admin, {
+        message: "Lab timetable updated",
+      });
+      const foreignTenant = await db.institution.create({
+        data: { name: "Separate institution", slug: "other-" + unique },
+      });
+      const foreignBase = "/institutions/" + foreignTenant.id;
+      expect(
+        (await call(foreignBase + "/overview", "GET", teacher)).status,
+      ).toBe(403);
+      const member = await db.membership.findFirstOrThrow({
+        where: {
+          institutionId: base.split("/").at(-1),
+          roleName: "FACULTY",
+          assignments: { some: { subjectId: subject } },
+        },
+      });
+      await db.membership.create({
+        data: {
+          institutionId: foreignTenant.id,
+          accountId: member.accountId,
+          roleName: "FACULTY",
+        },
+      });
+      expect(
+        (
+          await call(
+            foreignBase +
+              "/practicals/" +
+              assigned +
+              "/attempts/" +
+              receipt +
+              "/grades",
+            "GET",
+            teacher,
+          )
+        ).status,
+      ).toBe(404);
+      const isolated = await call(
+        foreignBase + "/notifications",
+        "GET",
+        teacher,
+      );
+      expect((await isolated.json()).rows).toEqual([]);
+      const inbox = await ok("/notifications", "GET", learner),
+        notice = inbox.rows.find(
+          (n: { kind: string }) => n.kind === "evaluation.published",
+        );
+      expect(notice.attemptId).toBe(receipt);
+      expect(
+        (
+          await call(base + "/notifications/" + notice.id, "PATCH", peer, {
+            read: true,
+          })
+        ).status,
+      ).toBe(404);
+      await ok("/notifications/" + notice.id, "PATCH", learner, { read: true });
+      expect((await ok("/notifications", "GET", learner)).unread).toBe(
+        inbox.unread - 1,
+      );
+      expect((await ok("/notifications?page=2", "GET", learner)).rows).toEqual(
+        [],
+      );
+    });
     it("enforces session transitions, attendance scope, notification delivery and polling recovery", async () => {
       const institutionId = base.split("/").pop();
       const socket = (cookie: string, tenant = institutionId) =>
@@ -852,21 +1103,91 @@ describe.skipIf(process.env.PHASE2_TEST !== "1")(
         await page.getByLabel("Assigned practical").selectOption(assigned);
         console.info("Browser selected published assignment");
         await page.getByLabel("Upload evidence").setInputFiles({
-          name: "reading.txt",
+          name: "reading.dataset",
           mimeType: "text/plain",
           buffer: Buffer.from("Measured reading"),
         });
 
-        page.on("dialog", (d) => d.accept());
         await page
           .getByRole("button", { name: "Submit clean files" })
           .click({ timeout: 90000 });
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Confirm", exact: true })
+          .click();
         await page.locator("summary").filter({ hasText: "Attempt 1" }).click();
         await page.getByText(/Receipt [a-f0-9-]+/).waitFor();
         console.info("Browser displayed submission receipt");
         await page.getByLabel("Scheduled session").selectOption({ index: 1 });
         await page.getByText(/Session status: COMPLETED/).waitFor();
         console.info("Browser displayed completed session");
+        const [submitted] = await ok(
+          "/practicals/" + assigned + "/attempts",
+          "GET",
+          peer,
+        );
+        const reviewer = await browser.newPage();
+        await reviewer.context().addCookies(
+          teacher.split("; ").map((pair) => {
+            const i = pair.indexOf("=");
+            return {
+              name: pair.slice(0, i),
+              value: pair.slice(i + 1),
+              url: origin,
+              httpOnly: true,
+            };
+          }),
+        );
+        await reviewer.goto(
+          origin +
+            "/?practical=" +
+            assigned +
+            "&attempt=" +
+            submitted.id +
+            "#practicals",
+        );
+        const review = reviewer
+          .locator("details")
+          .filter({
+            has: reviewer.getByText("Receipt " + submitted.id, { exact: true }),
+          })
+          .first();
+        await review.getByText("Marks and feedback", { exact: true }).click();
+        await review.getByLabel(/Logic \/ 20/).fill("18");
+        await review.getByLabel(/Presentation \/ 10/).fill("9");
+        await review
+          .getByLabel("Feedback to student")
+          .fill("Strong analysis from the dataset.");
+        await review.getByRole("button", { name: "Finalize marks" }).click();
+        await review.getByRole("button", { name: "Publish marks" }).click();
+        await expect
+          .poll(
+            async () =>
+              (
+                await ok(
+                  "/practicals/" +
+                    assigned +
+                    "/attempts/" +
+                    submitted.id +
+                    "/grades",
+                  "GET",
+                  peer,
+                )
+              ).length,
+          )
+          .toBe(1);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.reload();
+        await page
+          .getByText("Strong analysis from the dataset.", { exact: true })
+          .first()
+          .waitFor();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+          ),
+        ).toBe(true);
+        await reviewer.close();
         await page.close();
       } finally {
         await browser.close();

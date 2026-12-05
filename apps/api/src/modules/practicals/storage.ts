@@ -45,7 +45,9 @@ export function objectStore(env: NodeJS.ProcessEnv) {
         60,
         {
           "response-content-disposition":
-            'attachment; filename="' + filename + '"',
+            'attachment; filename="' +
+            filename.replace(/[^A-Za-z0-9._() -]/g, "_") +
+            '"',
           "response-content-type": "application/octet-stream",
         },
       );
